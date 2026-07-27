@@ -10,15 +10,41 @@ file/I-O errors gracefully. That is the intended follow-up task.
 
 import json
 import os
+import re
 
 DATA_FILE = "contacts.json"
+
+_PHONE_RE = re.compile(r"^[\d\s\-()]+$")
+
+
+def _validate_name(name):
+    if not name or not name.strip():
+        raise ValueError("Name cannot be empty.")
+
+
+def _validate_phone(phone):
+    if not phone or not _PHONE_RE.match(phone) or not any(c.isdigit() for c in phone):
+        raise ValueError(
+            "Phone number must contain only digits, spaces, dashes, and "
+            "parentheses, and at least one digit."
+        )
+
+
+def _validate_email(email):
+    if "@" not in email or "." not in email.split("@", 1)[1]:
+        raise ValueError('Email must contain an "@" and a "." after it.')
 
 
 def load_contacts():
     if not os.path.exists(DATA_FILE):
         return []
     with open(DATA_FILE, "r") as f:
-        return json.load(f)
+        try:
+            return json.load(f)
+        except json.JSONDecodeError as e:
+            raise ValueError(
+                f"Corrupted contacts file: {DATA_FILE} contains invalid JSON ({e})"
+            ) from e
 
 
 def save_contacts(contacts):
@@ -27,6 +53,9 @@ def save_contacts(contacts):
 
 
 def add_contact(contacts, name, phone, email):
+    _validate_name(name)
+    _validate_phone(phone)
+    _validate_email(email)
     contact = {"name": name, "phone": phone, "email": email}
     contacts.append(contact)
     save_contacts(contacts)
@@ -53,6 +82,10 @@ def search_contact(contacts, name):
 def update_contact(contacts, name, phone=None, email=None):
     for c in contacts:
         if c["name"].lower() == name.lower():
+            if phone is not None:
+                _validate_phone(phone)
+            if email is not None:
+                _validate_email(email)
             if phone is not None:
                 c["phone"] = phone
             if email is not None:
@@ -81,7 +114,11 @@ def print_menu():
 
 
 def main():
-    contacts = load_contacts()
+    try:
+        contacts = load_contacts()
+    except ValueError as e:
+        print(f"Error: {e}")
+        contacts = []
 
     while True:
         print_menu()
@@ -91,8 +128,11 @@ def main():
             name = input("Name: ")
             phone = input("Phone: ")
             email = input("Email: ")
-            add_contact(contacts, name, phone, email)
-            print(f"Added {name}.")
+            try:
+                add_contact(contacts, name, phone, email)
+                print(f"Added {name}.")
+            except ValueError as e:
+                print(f"Error: {e}")
 
         elif choice == "2":
             name = input("Name to remove: ")
@@ -115,16 +155,19 @@ def main():
             name = input("Name to update: ")
             phone = input("New phone (blank to keep current): ")
             email = input("New email (blank to keep current): ")
-            updated = update_contact(
-                contacts,
-                name,
-                phone=phone if phone else None,
-                email=email if email else None,
-            )
-            if updated:
-                print(f"Updated {updated['name']}.")
-            else:
-                print("Contact not found.")
+            try:
+                updated = update_contact(
+                    contacts,
+                    name,
+                    phone=phone if phone else None,
+                    email=email if email else None,
+                )
+                if updated:
+                    print(f"Updated {updated['name']}.")
+                else:
+                    print("Contact not found.")
+            except ValueError as e:
+                print(f"Error: {e}")
 
         elif choice == "5":
             for c in list_contacts(contacts):
